@@ -1,0 +1,16 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows7.0</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>SmartCpuScheduler</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- logo.png (nếu có) được chép cạnh file .exe để hộp About hiển thị logo -->
+    <None Update="logo.png" CopyToOutputDirectory="PreserveNewest" />
+    <!-- ảnh thành viên (members/tuan.png ...) cũng được chép cạnh file .exe -->
+    <None Update="members\**" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>
