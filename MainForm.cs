@@ -11,38 +11,37 @@ public class MainForm : Form
     readonly DataGridView gridProc = new(), gridRes = new();
     readonly GanttPanel gantt = new();
     readonly CpuView cpu = new();
-    readonly ShimmerLine line = new();
     readonly BarChartView bars = new();
     readonly StatusBarView status = new();
-    readonly CompareView cmp = new();   // bảng so sánh FCFS / SJF / SRTF
     AvgFooter avgFooter = null!;        // dòng Average cố định dưới bảng Results
-    readonly StatCard sWt = new() { Caption = "Avg waiting", Sub = "thời gian chờ TB", Accent = Theme.ProcColor(1) };
-    readonly StatCard sTat = new() { Caption = "Avg turnaround", Sub = "thời gian quay vòng TB", Accent = Theme.ProcColor(2) };
-    readonly StatCard sRt = new() { Caption = "Avg response", Sub = "thời gian đáp ứng TB", Accent = Theme.ProcColor(4) };
-    readonly StatCard sUtil = new() { Caption = "CPU utilization", Sub = "hiệu suất CPU", Suffix = "%", Format = "0.0", Accent = Theme.ProcColor(3) };
+    readonly StatCard sWt = new() { Caption = "Thời gian chờ TB", Sub = "", Accent = Theme.ProcColor(1) };
+    readonly StatCard sTat = new() { Caption = "Thời gian quay vòng TB", Sub = "", Accent = Theme.ProcColor(2) };
+    readonly StatCard sRt = new() { Caption = "Thời gian đáp ứng TB", Sub = "", Accent = Theme.ProcColor(4) };
+    readonly StatCard sUtil = new() { Caption = "Hiệu suất CPU", Sub = "", Suffix = "%", Format = "0.0", Accent = Theme.ProcColor(3) };
     StatCard[] statCards = Array.Empty<StatCard>();
 
     // thanh tiêu đề
     readonly LuxButton btnTheme = new() { Size = new Size(190, 46), OnBackground = true };
-    readonly LuxButton btnExport = new() { Text = "Export CSV", Size = new Size(170, 46), OnBackground = true };
-    readonly LuxButton btnTextColor = new() { Text = "Text color", Size = new Size(190, 46), OnBackground = true };
-    readonly LuxButton btnTextReset = new() { Text = "Default", Size = new Size(120, 46), OnBackground = true };
-    readonly LuxButton btnAbout = new() { Text = "About", Size = new Size(120, 46), OnBackground = true };
+    readonly LuxButton btnImport = new() { Text = "Nhập file", Size = new Size(130, 46), OnBackground = true };
+    readonly LuxButton btnExport = new() { Text = "Xuất CSV", Size = new Size(170, 46), OnBackground = true };
+    readonly LuxButton btnTextColor = new() { Text = "Màu chữ", Size = new Size(190, 46), OnBackground = true };
+    readonly LuxButton btnTextReset = new() { Text = "Mặc định", Size = new Size(120, 46), OnBackground = true };
+    readonly LuxButton btnAbout = new() { Text = "Giới thiệu", Size = new Size(120, 46), OnBackground = true };
     ScrollPanel body = null!;
 
     // điều khiển phát (nằm chung thẻ Gantt chart)
-    readonly LuxButton btnPlay = new() { Text = "Play", Primary = true, Icon = BtnIcon.Play };
-    readonly LuxButton btnPause = new() { Text = "Pause", Icon = BtnIcon.Pause };
-    readonly LuxButton btnStop = new() { Text = "Stop", Icon = BtnIcon.Stop };
-    readonly LuxButton btnStep = new() { Text = "Step", Icon = BtnIcon.Step };
-    readonly LuxButton btnRunAll = new() { Text = "Run all", Icon = BtnIcon.RunAll };
+    readonly LuxButton btnPlay = new() { Text = "Chạy", Primary = true, Icon = BtnIcon.Play };
+    readonly LuxButton btnPause = new() { Text = "Tạm dừng", Icon = BtnIcon.Pause };
+    readonly LuxButton btnStop = new() { Text = "Dừng", Icon = BtnIcon.Stop };
+    readonly LuxButton btnStep = new() { Text = "Từng bước", Icon = BtnIcon.Step };
+    readonly LuxButton btnRunAll = new() { Text = "Chạy hết", Icon = BtnIcon.RunAll };
 
     // dữ liệu tiến trình
-    readonly LuxButton btnSample = new() { Text = "Sample" };
-    readonly LuxButton btnRandom = new() { Text = "Random" };
-    readonly LuxButton btnClear = new() { Text = "Clear all" };
-    readonly LuxButton btnAdd = new() { Text = "Add process" };
-    readonly LuxButton btnRemove = new() { Text = "Remove selected" };
+    readonly LuxButton btnSample = new() { Text = "Dữ liệu mẫu" };
+    readonly LuxButton btnRandom = new() { Text = "Ngẫu nhiên" };
+    readonly LuxButton btnClear = new() { Text = "Xóa hết" };
+    readonly LuxButton btnAdd = new() { Text = "Thêm tiến trình" };
+    readonly LuxButton btnRemove = new() { Text = "Xóa dòng chọn" };
     readonly ToolTip tip = new();
 
     // ── bố cục ──
@@ -50,7 +49,8 @@ public class MainForm : Form
     const int LeftColWidth = 460;    // cột trái: Control panel + Processes
     const int CardHeight = 216;      // Control panel và Live CPU cao bằng nhau để thẳng hàng
     const int MinContentHeight = 980;   // chiều cao khối chính tối thiểu (đủ chỗ cho bảng Results 6 dòng + Average)
-    const int CmpHeight = 398;          // chiều cao thẻ so sánh thuật toán (nằm dưới khối chính)
+    const int MaxImportRows = 50;       // số tiến trình tối đa khi Import
+    const int MaxImportValue = 1000;    // Arrival / Burst tối đa khi Import
 
     // ── state ──
     readonly System.Windows.Forms.Timer ui = new() { Interval = 25 };
@@ -72,7 +72,6 @@ public class MainForm : Form
         WindowState = FormWindowState.Maximized;
         Font = new Font("Times New Roman", 13f);
         DoubleBuffered = true;
-        Opacity = 0;   // hiện dần khi mở (xem OnUiTick)
 
         BuildUi();
         WireEvents();
@@ -115,9 +114,10 @@ public class MainForm : Form
         var header = new Panel { Dock = DockStyle.Top, Height = 108 };
         header.Controls.Add(MakeLabel("♦", new Font("Times New Roman", 26f), "gold", new Point(24, 30)));
         header.Controls.Add(MakeLabel("Smart CPU Scheduler", new Font("Times New Roman", 34f, FontStyle.Bold), "text", new Point(62, 6)));
-        header.Controls.Add(MakeLabel("Shortest Job First  ·  SJF  ·  so sánh với FCFS & SRTF",
+        header.Controls.Add(MakeLabel("Ưu tiên công việc ngắn nhất  ·  SJF",
             new Font("Times New Roman", 15f, FontStyle.Italic), "muted", new Point(66, 68)));
         header.Controls.Add(btnTheme);
+        header.Controls.Add(btnImport);
         header.Controls.Add(btnExport);
         header.Controls.Add(btnTextColor);
         header.Controls.Add(btnTextReset);
@@ -126,20 +126,19 @@ public class MainForm : Form
         {
             btnTheme.Location = new Point(header.Width - btnTheme.Width - 28, 31);
             btnExport.Location = new Point(btnTheme.Left - btnExport.Width - 14, 31);
-            btnTextColor.Location = new Point(btnExport.Left - btnTextColor.Width - 14, 31);
+            btnImport.Location = new Point(btnExport.Left - btnImport.Width - 10, 31);   // ngay cạnh nút Export CSV
+            btnTextColor.Location = new Point(btnImport.Left - btnTextColor.Width - 14, 31);
             btnTextReset.Location = new Point(btnTextColor.Left - btnTextReset.Width - 8, 31);
             btnAbout.Location = new Point(btnTextReset.Left - btnAbout.Width - 14, 31);
         }
         header.Resize += (_, _) => Place();
         Place();
 
-        line.Dock = DockStyle.Top;
-
         // ── Cột trái ──
         var left = new Panel { Dock = DockStyle.Fill, Padding = new Padding(0, 0, GapPx, 0), Margin = new Padding(0) };
 
         // Control panel: Algorithm + Speed, rồi Sample / Random / Clear all
-        var cfg = new Card { Title = "Control panel", Sub = "bảng điều khiển", Accent = Theme.ProcColor(5), Dock = DockStyle.Top, Height = CardHeight };
+        var cfg = new Card { Title = "Bảng điều khiển", Sub = "", Accent = Theme.ProcColor(5), Dock = DockStyle.Top, Height = CardHeight };
         var ctl = new TableLayoutPanel
         {
             Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 3,
@@ -151,14 +150,14 @@ public class MainForm : Form
         ctl.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
 
         var lblAlgo = new DualLabel
-        { Main = "Algorithm", Sub = "thuật toán", Size = new Size(260, 28), Anchor = AnchorStyles.Left | AnchorStyles.Bottom, Margin = new Padding(0, 0, 0, 2) };
+        { Main = "Thuật toán", Sub = "", Size = new Size(260, 28), Anchor = AnchorStyles.Left | AnchorStyles.Bottom, Margin = new Padding(0, 0, 0, 2) };
         var lblSpeed = new DualLabel
-        { Main = "Speed", Sub = "tốc độ", Size = new Size(130, 28), Anchor = AnchorStyles.Left | AnchorStyles.Bottom, Margin = new Padding(0, 0, 0, 2) };
+        { Main = "Tốc độ", Sub = "", Size = new Size(130, 28), Anchor = AnchorStyles.Left | AnchorStyles.Bottom, Margin = new Padding(0, 0, 0, 2) };
 
         cbAlgo.DropDownStyle = ComboBoxStyle.DropDownList;
         cbAlgo.FlatStyle = FlatStyle.Flat;
         cbAlgo.Font = new Font("Times New Roman", 14.5f);
-        cbAlgo.Items.Add("Shortest Job First (SJF)");
+        cbAlgo.Items.Add("Ưu tiên công việc ngắn nhất (SJF)");
         cbAlgo.SelectedIndex = 0;
         cbAlgo.Anchor = AnchorStyles.Left | AnchorStyles.Right; cbAlgo.Margin = new Padding(0, 0, 14, 0);
 
@@ -182,7 +181,7 @@ public class MainForm : Form
         cfg.Controls.Add(ctl);
 
         // Processes
-        var procCard = new Card { Title = "Processes", Sub = "tiến trình", Accent = Theme.ProcColor(1), Dock = DockStyle.Fill };
+        var procCard = new Card { Title = "Tiến trình", Sub = "", Accent = Theme.ProcColor(1), Dock = DockStyle.Fill };
         SetupProcGrid();
         var btnRow = MakeRow(2, DockStyle.Bottom, 56);
         Cell(btnRow, btnAdd, 0, false, 8);
@@ -203,12 +202,12 @@ public class MainForm : Form
         right.RowStyles.Add(new RowStyle(SizeType.Absolute, 112 + GapPx));          // 4 thẻ chỉ số
         right.RowStyles.Add(new RowStyle(SizeType.Percent, 100));                   // Results
 
-        var liveCard = new Card { Title = "Live CPU", Sub = "CPU trực tiếp", Accent = Theme.ProcColor(2), Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, GapPx) };
+        var liveCard = new Card { Title = "CPU trực tiếp", Sub = "", Accent = Theme.ProcColor(2), Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, GapPx) };
         cpu.Dock = DockStyle.Fill;
         liveCard.Controls.Add(cpu);
 
         // Gantt chart: biểu đồ ở trên, hàng nút Play / Pause / Stop / Step / Run all ở dưới
-        var ganttCard = new Card { Title = "Gantt chart", Sub = "biểu đồ Gantt", Accent = Theme.ProcColor(4), Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, GapPx) };
+        var ganttCard = new Card { Title = "Biểu đồ Gantt", Sub = "", Accent = Theme.ProcColor(4), Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, GapPx) };
         gantt.Dock = DockStyle.Fill;
         var playBar = MakeRow(5, DockStyle.Bottom, 52);
         Cell(playBar, btnPlay, 0, false, 8);
@@ -230,8 +229,8 @@ public class MainForm : Form
             stats.Controls.Add(statCards[i], i, 0);
         }
 
-        var resCard = new Card { Title = "Results", Sub = "kết quả", Accent = Theme.ProcColor(3), Dock = DockStyle.Fill, Margin = new Padding(0, 0, GapPx, 0) };
-        SetupResultGrid(gridRes, "PID", "Arrival", "Burst", "Finish", "TAT", "Waiting", "Response");
+        var resCard = new Card { Title = "Kết quả", Sub = "", Accent = Theme.ProcColor(3), Dock = DockStyle.Fill, Margin = new Padding(0, 0, GapPx, 0) };
+        SetupResultGrid(gridRes, "PID", "Đến", "Xử lý", "Kết thúc", "Quay vòng", "Chờ", "Đáp ứng");
         gridRes.Columns[0].FillWeight = 140; gridRes.Columns[0].MinimumWidth = 90;   // cột PID rộng hơn
         for (int i = 1; i < gridRes.Columns.Count; i++) gridRes.Columns[i].MinimumWidth = 64;
         gridRes.CellPainting += ResCellPainting;
@@ -239,7 +238,7 @@ public class MainForm : Form
         resCard.Controls.Add(gridRes);
         resCard.Controls.Add(avgFooter);
 
-        var chartCard = new Card { Title = "Waiting vs Turnaround", Sub = "chờ và quay vòng", Accent = Theme.ProcColor(6), Dock = DockStyle.Fill, Margin = new Padding(0) };
+        var chartCard = new Card { Title = "Thời gian chờ và quay vòng", Sub = "", Accent = Theme.ProcColor(6), Dock = DockStyle.Fill, Margin = new Padding(0) };
         bars.Dock = DockStyle.Fill;
         chartCard.Controls.Add(bars);
 
@@ -277,38 +276,31 @@ public class MainForm : Form
         main.Controls.Add(right, 1, 0);
 
         body = new ScrollPanel { Dock = DockStyle.Fill, AutoScroll = true, Padding = new Padding(24, 14, 24, 10) };
-        // thẻ so sánh thuật toán: nằm dưới khối chính, rộng bằng cả cửa sổ
-        var cmpCard = new Card { Title = "Algorithm comparison", Sub = "so sánh thuật toán", Accent = Theme.ProcColor(8), Dock = DockStyle.Top, Height = CmpHeight };
-        cmp.Dock = DockStyle.Fill;
-        cmpCard.Controls.Add(cmp);
-        var cmpGap = new Panel { Dock = DockStyle.Top, Height = GapPx };
-        body.Controls.Add(cmpCard);
-        body.Controls.Add(cmpGap);
         body.Controls.Add(main);
-        void FitMain() => main.Height = Math.Max(MinContentHeight, body.ClientSize.Height - body.Padding.Vertical - GapPx - CmpHeight - 2);
+        void FitMain() => main.Height = Math.Max(MinContentHeight, body.ClientSize.Height - body.Padding.Vertical - 2);
         body.Resize += (_, _) => FitMain();
 
         status.Dock = DockStyle.Bottom;
         Controls.Add(body);
         Controls.Add(status);
-        Controls.Add(line);
         Controls.Add(header);
         HookFocus(body);
         FitMain();
 
-        tip.SetToolTip(btnTextColor, "Pick a colour for all text");
-        tip.SetToolTip(btnTextReset, "Restore the default text colour");
-        tip.SetToolTip(btnAbout, "About this application");
-        tip.SetToolTip(btnPlay, "Play the simulation from the start (or resume)");
-        tip.SetToolTip(btnPause, "Pause the animation");
-        tip.SetToolTip(btnStop, "Stop and rewind to time 0");
-        tip.SetToolTip(btnStep, "Advance one time unit");
-        tip.SetToolTip(btnRunAll, "Jump straight to the final result");
-        tip.SetToolTip(btnClear, "Remove every process");
-        tip.SetToolTip(btnSample, "Load the sample processes");
-        tip.SetToolTip(btnRandom, "Generate random processes");
-        tip.SetToolTip(btnExport, "Save the results as a CSV file");
-        tip.SetToolTip(btnTheme, "Switch between light and dark");
+        tip.SetToolTip(btnTextColor, "Chọn màu cho toàn bộ chữ");
+        tip.SetToolTip(btnTextReset, "Trả màu chữ về mặc định");
+        tip.SetToolTip(btnAbout, "Thông tin về ứng dụng");
+        tip.SetToolTip(btnPlay, "Chạy mô phỏng từ đầu (hoặc chạy tiếp)");
+        tip.SetToolTip(btnPause, "Tạm dừng hoạt ảnh");
+        tip.SetToolTip(btnStop, "Dừng và quay về thời điểm 0");
+        tip.SetToolTip(btnStep, "Tiến thêm một đơn vị thời gian");
+        tip.SetToolTip(btnRunAll, "Nhảy thẳng đến kết quả cuối cùng");
+        tip.SetToolTip(btnClear, "Xóa toàn bộ tiến trình");
+        tip.SetToolTip(btnSample, "Nạp bộ tiến trình mẫu");
+        tip.SetToolTip(btnRandom, "Tạo tiến trình ngẫu nhiên");
+        tip.SetToolTip(btnExport, "Lưu kết quả ra file CSV");
+        tip.SetToolTip(btnImport, "Nhập tiến trình từ file CSV / TXT (PID, Đến, Burst)");
+        tip.SetToolTip(btnTheme, "Chuyển giữa giao diện sáng và tối");
     }
 
     void SetupProcGrid()
@@ -321,8 +313,8 @@ public class MainForm : Form
         g.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
         g.CellPainting += GridCellPainting;
         g.Columns.Add(new DataGridViewTextBoxColumn { Name = "id", HeaderText = "PID", ReadOnly = true, FillWeight = 70 });
-        g.Columns.Add(new DataGridViewTextBoxColumn { Name = "arr", HeaderText = "Arrival" });
-        g.Columns.Add(new DataGridViewTextBoxColumn { Name = "bur", HeaderText = "Burst" });
+        g.Columns.Add(new DataGridViewTextBoxColumn { Name = "arr", HeaderText = "Đến" });
+        g.Columns.Add(new DataGridViewTextBoxColumn { Name = "bur", HeaderText = "Xử lý" });
         g.Columns["id"]!.DefaultCellStyle.Format = "\\P0";
     }
 
@@ -365,7 +357,7 @@ public class MainForm : Form
         const int W = 780, pad = 32, cw = W - pad * 2, contentH = 350;
         using var dlg = new Form
         {
-            Text = "About",
+            Text = "Giới thiệu",
             StartPosition = FormStartPosition.CenterParent,
             FormBorderStyle = FormBorderStyle.FixedDialog,
             MaximizeBox = false, MinimizeBox = false, ShowInTaskbar = false,
@@ -508,20 +500,20 @@ public class MainForm : Form
                  "(thời điểm đến, thời gian xử lý), ứng dụng tính toán và minh hoạ từng bước quá trình CPU phục vụ chúng."),
                 ("Giảng viên hướng dẫn", "@kien"),
                 ("Mục tiêu",
-                 "Giúp người học hiểu cách bộ lập lịch chọn tiến trình, đọc được biểu đồ Gantt và so sánh hiệu quả giữa " +
-                 "các thuật toán bằng số liệu cụ thể."),
+                 "Giúp người học hiểu cách bộ lập lịch SJF chọn tiến trình, đọc được biểu đồ Gantt và các chỉ số " +
+                 "thời gian chờ, quay vòng, đáp ứng."),
                 ("Chức năng chính",
-                 "•  Biểu đồ Gantt chạy động; Live CPU hiển thị CPU, hàng đợi sẵn sàng, tiến trình đã xong\n" +
-                 "•  Bảng Results, các chỉ số trung bình và biểu đồ Waiting vs Turnaround\n" +
-                 "•  Bảng so sánh SJF với FCFS và SRTF trên cùng bộ tiến trình\n" +
-                 "•  Xuất CSV, phím tắt, giao diện sáng / tối")),
+                 "•  Biểu đồ Gantt chạy động; CPU trực tiếp hiển thị CPU, hàng đợi sẵn sàng, tiến trình đã xong\n" +
+                 "•  Bảng kết quả, các chỉ số trung bình và biểu đồ thời gian chờ / quay vòng\n" +
+                 "•  Nhập tiến trình từ file CSV / TXT (nút Nhập file), xuất kết quả ra CSV\n" +
+                 "•  Phím tắt, giao diện sáng / tối")),
             MakePage(
-                ("SJF – Shortest Job First",
+                ("SJF – Ưu tiên công việc ngắn nhất",
                  "Khi CPU rảnh, bộ lập lịch chọn trong số các tiến trình đã đến tiến trình có thời gian xử lý (burst) ngắn nhất. " +
                  "Nếu bằng nhau thì ưu tiên tiến trình đến trước, rồi PID nhỏ hơn. Đã chạy là chạy đến hết (không ngắt quãng)."),
                 ("Các chỉ số",
-                 "Turnaround (TAT) = Finish − Arrival        ·        Waiting = TAT − Burst\n" +
-                 "Response = lần chạy đầu − Arrival        ·        CPU utilization = CPU bận / tổng thời gian"),
+                 "Thời gian quay vòng (TAT) = Kết thúc − Đến        ·        Thời gian chờ = TAT − Burst\n" +
+                 "Thời gian đáp ứng = lần chạy đầu − Đến        ·        Hiệu suất CPU = CPU bận / tổng thời gian"),
                 ("Ưu và nhược điểm",
                  "+  Thời gian chờ trung bình thấp nhất trong các thuật toán không ngắt quãng.\n" +
                  "−  Tiến trình dài có thể bị “đói” (starvation) khi liên tục có tiến trình ngắn đến.\n" +
@@ -587,7 +579,7 @@ public class MainForm : Form
             for (int i = 0; i < pages.Length; i++) pages[i].Visible = i == tabs.Selected;
         };
 
-        var ok = new LuxButton { Text = "Close", Primary = true, Size = new Size(140, 46) };
+        var ok = new LuxButton { Text = "Đóng", Primary = true, Size = new Size(140, 46) };
         dlg.ClientSize = new Size(W, contentTop + contentH + 16 + ok.Height + 24);
         ok.Location = new Point(dlg.ClientSize.Width - ok.Width - pad, dlg.ClientSize.Height - ok.Height - 24);
         ok.Click += (_, _) => dlg.Close();
@@ -646,6 +638,7 @@ public class MainForm : Form
         btnRandom.Click += (_, _) => LoadRandom();
         btnAdd.Click += (_, _) => AddProcess();
         btnRemove.Click += (_, _) => RemoveSelected();
+        btnImport.Click += (_, _) => ImportFile();
         btnExport.Click += (_, _) => ExportCsv();
         btnTheme.Click += (_, _) => { dark = !dark; Theme.Current = dark ? Theme.Dark : Theme.Light; ApplyTheme(); };
         btnTextColor.Click += (_, _) => PickTextColor();
@@ -668,9 +661,6 @@ public class MainForm : Form
     {
         double dt = Math.Min(100, clock.Elapsed.TotalMilliseconds);
         clock.Restart();
-        Fx.Phase += dt * 0.0035;
-        Fx.Shimmer += dt * 0.30;
-        if (Opacity < 1) Opacity = Math.Min(1, Opacity + 0.07);
 
         if (playing)
         {
@@ -686,10 +676,6 @@ public class MainForm : Form
             shownT = Math.Abs(d) < 0.02 ? T : shownT + d * 0.16;
             PushTime();
         }
-        cpu.Step(); cmp.Step(); avgFooter.Step();
-        cpu.Invalidate();
-        line.Invalidate();
-        foreach (var c in statCards) c.Step();
         SyncRunningRow();
         UpdateStatus();
     }
@@ -715,7 +701,7 @@ public class MainForm : Form
 
     void PushTime()
     {
-        gantt.Progress = shownT; cpu.T = shownT; bars.T = shownT; cmp.T = shownT;
+        gantt.Progress = shownT; cpu.T = shownT; bars.T = shownT;
         gridRes.Invalidate();   // các ô Finish/TAT/Waiting/Response hiện dần khi tiến trình xong
     }
 
@@ -754,11 +740,11 @@ public class MainForm : Form
 
     void UpdateStatus()
     {
-        string state = playing ? "Running" : T <= 0 ? "Ready" : T >= gantt.Total ? "Finished" : "Paused";
+        string state = playing ? "Đang chạy" : T <= 0 ? "Sẵn sàng" : T >= gantt.Total ? "Đã xong" : "Tạm dừng";
         string info = hasResult
-            ? $"Algorithm: SJF    |    Processes: {last?.Table.Count ?? 0}    |    t = {(int)Math.Floor(Math.Min(shownT, gantt.Total))} / {gantt.Total}    |    {state}"
-            : "Algorithm: SJF    |    No processes";
-        status.Set(info, "Space  Play / Pause      →  Step      Home  Stop      End  Run all");
+            ? $"Thuật toán: SJF    |    Số tiến trình: {last?.Table.Count ?? 0}    |    t = {(int)Math.Floor(Math.Min(shownT, gantt.Total))} / {gantt.Total}    |    {state}"
+            : "Thuật toán: SJF    |    Chưa có tiến trình";
+        status.Set(info, "Space  Chạy / Tạm dừng      →  Từng bước      Home  Dừng      End  Chạy hết");
     }
 
     void UpdateButtons()
@@ -843,10 +829,114 @@ public class MainForm : Form
 
     static string F(double v) => v.ToString("0.00", CultureInfo.InvariantCulture);
 
+    // ───────────────────────── Import ─────────────────────────
+    /// <summary>
+    /// Đọc dữ liệu đầu vào từ file .csv / .txt / .tsv. Mỗi dòng một tiến trình:
+    ///   PID, Đến, Burst   (hoặc chỉ  Đến, Burst  — khi đó PID tự đánh số)
+    /// Phân cách bằng dấu phẩy, chấm phẩy, Tab hoặc khoảng trắng; "P1" hay "1" đều được.
+    /// Dòng trống, dòng bắt đầu bằng # hoặc //, dòng tiêu đề (không chứa số) và dòng "Average" được bỏ qua,
+    /// nên file do nút Export CSV xuất ra có thể Import lại trực tiếp.
+    /// </summary>
+    static List<Proc> ParseProcessLines(string[] lines, out List<string> errors)
+    {
+        errors = new List<string>();
+        var list = new List<Proc>();
+        var seen = new HashSet<int>();
+        var sep = new[] { ',', ';', '\t', ' ' };
+
+        for (int i = 0; i < lines.Length; i++)
+        {
+            string raw = lines[i].Trim();
+            int ln = i + 1;
+            if (raw.Length == 0 || raw.StartsWith('#') || raw.StartsWith("//")) continue;
+
+            var parts = raw.Split(sep, StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length == 0 || parts[0].Equals("Average", StringComparison.OrdinalIgnoreCase)) continue;
+            if (!raw.Any(char.IsDigit))   // dòng tiêu đề: PID, Arrival, Burst ...
+            {
+                if (list.Count == 0) continue;
+                errors.Add($"Dòng {ln}: không có số liệu ({raw})");
+                continue;
+            }
+            if (parts.Length < 2) { errors.Add($"Dòng {ln}: thiếu dữ liệu, cần PID, Đến, Burst"); continue; }
+
+            string sPid = "", sArr, sBur;
+            if (parts.Length == 2) { sArr = parts[0]; sBur = parts[1]; }
+            else { sPid = parts[0].TrimStart('P', 'p'); sArr = parts[1]; sBur = parts[2]; }
+
+            int pid = 0;
+            bool autoPid = parts.Length == 2;
+            if (!autoPid && !(int.TryParse(sPid, out pid) && pid >= 1))
+            { errors.Add($"Dòng {ln}: PID \"{parts[0]}\" không hợp lệ (cần số nguyên ≥ 1)"); continue; }
+            if (!int.TryParse(sArr, out int arr) || arr < 0)
+            { errors.Add($"Dòng {ln}: Đến \"{sArr}\" không hợp lệ (cần số nguyên ≥ 0)"); continue; }
+            if (!int.TryParse(sBur, out int bur) || bur < 1)
+            { errors.Add($"Dòng {ln}: Burst \"{sBur}\" không hợp lệ (cần số nguyên ≥ 1)"); continue; }
+            if (arr > MaxImportValue || bur > MaxImportValue)
+            { errors.Add($"Dòng {ln}: giá trị quá lớn (tối đa {MaxImportValue})"); continue; }
+
+            if (autoPid) { pid = 1; while (seen.Contains(pid)) pid++; }
+            else if (seen.Contains(pid)) { errors.Add($"Dòng {ln}: PID P{pid} bị trùng"); continue; }
+            if (list.Count >= MaxImportRows)
+            { errors.Add($"Dòng {ln}: vượt quá {MaxImportRows} tiến trình, bỏ qua phần còn lại"); break; }
+
+            seen.Add(pid);
+            list.Add(new Proc { Id = pid, Arrival = arr, Burst = bur });
+        }
+        return list;
+    }
+
+    static string JoinErrors(List<string> errors, int max = 8)
+    {
+        var shown = errors.Take(max).ToList();
+        if (errors.Count > max) shown.Add($"... và {errors.Count - max} lỗi khác");
+        return string.Join("\n", shown);
+    }
+
+    void ImportFile()
+    {
+        using var dlg = new OpenFileDialog
+        {
+            Title = "Nhập tiến trình từ file",
+            Filter = "Danh sách tiến trình (*.csv;*.txt;*.tsv)|*.csv;*.txt;*.tsv|Tất cả các tệp (*.*)|*.*",
+            CheckFileExists = true
+        };
+        if (dlg.ShowDialog(this) != DialogResult.OK) return;
+
+        string[] lines;
+        try { lines = File.ReadAllLines(dlg.FileName); }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, "Không đọc được file:\n" + ex.Message, "Nhập file", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            return;
+        }
+
+        var procs = ParseProcessLines(lines, out var errors);
+        if (procs.Count == 0)
+        {
+            string detail = errors.Count > 0 ? "\n\n" + JoinErrors(errors) : "";
+            MessageBox.Show(this,
+                "Không tìm thấy tiến trình hợp lệ trong file." + detail +
+                "\n\nMỗi dòng một tiến trình, ví dụ:\nP1, 0, 5\nP2, 1, 3",
+                "Nhập file", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+        if (errors.Count > 0)
+        {
+            var ans = MessageBox.Show(this,
+                $"Có {errors.Count} dòng không hợp lệ (sẽ bị bỏ qua):\n\n{JoinErrors(errors)}\n\nVẫn nhập {procs.Count} tiến trình hợp lệ?",
+                "Nhập file", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+            if (ans != DialogResult.Yes) return;
+        }
+
+        LoadProcs(procs);   // thay toàn bộ bảng Processes bằng dữ liệu từ file, tính lại kết quả
+        Play();             // chạy mô phỏng luôn
+    }
+
     void ExportCsv()
     {
         if (last == null) return;
-        using var dlg = new SaveFileDialog { Filter = "CSV file (*.csv)|*.csv", FileName = "sjf-scheduling.csv" };
+        using var dlg = new SaveFileDialog { Filter = "Tệp CSV (*.csv)|*.csv", FileName = "sjf-scheduling.csv" };
         if (dlg.ShowDialog(this) != DialogResult.OK) return;
         var sb = new StringBuilder();
         sb.AppendLine("PID,Arrival,Burst,Completion,Turnaround,Waiting,Response");
@@ -865,7 +955,6 @@ public class MainForm : Form
         cpu.SetData(new List<ProcResult>(), new List<Segment>(), 0);
         bars.SetData(new List<ProcResult>());
         avgFooter.SetValues(null);
-        cmp.SetData(new List<CmpEntry>(), true);
         foreach (var c in statCards) c.ClearValue();
         ApplyTime(true); UpdateButtons();
     }
@@ -902,24 +991,15 @@ public class MainForm : Form
         cpu.SetData(r.Table, r.Gantt, total);
         bars.SetData(r.Table);
 
-        // so sánh với FCFS và SRTF trên cùng bộ tiến trình
-        cmp.SetData(new List<CmpEntry>
-        {
-            new("FCFS", "First Come First Served", "đến trước phục vụ trước", Theme.ProcColor(2), Scheduler.RunFcfs(procs)),
-            new("SJF", "Shortest Job First", "việc ngắn nhất trước", Theme.ProcColor(5), r),
-            new("SRTF", "Shortest Remaining Time First", "thời gian còn lại ngắn nhất", Theme.ProcColor(4), Scheduler.RunSrtf(procs))
-        }, !keepTime);
-
         if (keepTime) T = Math.Min(T, total);
         else { playing = false; T = total; }
         ApplyTime(true); UpdateButtons();
     }
 
-    // nghĩa tiếng Việt của tiêu đề cột
+    // thuật ngữ tiếng Anh đi kèm tiêu đề cột (chữ chính là tiếng Việt)
     static readonly Dictionary<string, string> ViHeader = new()
     {
-        ["PID"] = "mã TT", ["Arrival"] = "đến", ["Burst"] = "xử lý", ["Finish"] = "kết thúc",
-        ["TAT"] = "quay vòng", ["Waiting"] = "chờ", ["Response"] = "đáp ứng"
+        
     };
 
     static void DrawBottomLine(DataGridViewCellPaintingEventArgs e, Theme th)
@@ -934,18 +1014,12 @@ public class MainForm : Form
         if (sender is not DataGridView || e.ColumnIndex < 0 || e.Graphics == null) return;
         var th = Theme.Current;
         var b = e.CellBounds;
-        if (e.RowIndex < 0)   // tiêu đề cột: dòng Anh đậm + dòng nghĩa Việt nhỏ bên dưới
+        if (e.RowIndex < 0)   // tiêu đề cột: dòng tiếng Việt đậm + thuật ngữ tiếng Anh nhỏ bên dưới
         {
             e.Paint(e.ClipBounds, DataGridViewPaintParts.Background | DataGridViewPaintParts.Border);
             string main = Convert.ToString(e.Value) ?? "";
             using var mf = Gfx.Fit(e.Graphics, main, 14f, FontStyle.Bold, b.Width - 8);
             e.Graphics.Center(main, mf, new Rectangle(b.X, b.Y + 3, b.Width, 26), th.Heading);
-            if (ViHeader.TryGetValue(main, out var vi))
-            {
-                string sub = "(" + vi + ")";
-                using var sf = Gfx.Fit(e.Graphics, sub, 11f, FontStyle.Regular, b.Width - 8);
-                e.Graphics.Center(sub, sf, new Rectangle(b.X, b.Y + 28, b.Width, 22), th.Muted);
-            }
         }
         else e.Paint(e.ClipBounds, e.PaintParts);
         DrawBottomLine(e, th);
@@ -957,7 +1031,7 @@ public class MainForm : Form
     {
         if (e.RowIndex >= 0 && e.ColumnIndex >= 3 && e.Graphics != null && last != null && e.RowIndex < last.Table.Count)
         {
-            double k = Math.Clamp(shownT - last.Table[e.RowIndex].Completion + 1, 0, 1);
+            double k = shownT >= last.Table[e.RowIndex].Completion ? 1 : 0;
             if (k < 1)
             {
                 var th = Theme.Current;
@@ -966,8 +1040,8 @@ public class MainForm : Form
                 var bg = sel ? st.SelectionBackColor : st.BackColor;
                 var fg = sel ? st.SelectionForeColor : st.ForeColor;
                 e.Paint(e.ClipBounds, e.PaintParts & ~DataGridViewPaintParts.ContentForeground);
-                string txt = k <= 0 ? "—" : Convert.ToString(e.Value) ?? "";
-                var col = Theme.Mix(bg, fg, k <= 0 ? 0.3 : 0.3 + 0.7 * k);
+                string txt = "—";
+                var col = Theme.Mix(bg, fg, 0.3);
                 var b = e.CellBounds;
                 TextRenderer.DrawText(e.Graphics, txt, st.Font ?? gridRes.Font, new Rectangle(b.X, b.Y, b.Width, b.Height - 3), col,
                     TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
@@ -988,7 +1062,7 @@ public class MainForm : Form
         ApplyTo(this, t);
         StyleGrid(gridProc, t, Theme.ProcColor(1));
         StyleGrid(gridRes, t, Theme.ProcColor(3));
-        btnTheme.Text = dark ? "Light mode" : "Dark mode";
+        btnTheme.Text = dark ? "Chế độ sáng" : "Chế độ tối";
         btnTextColor.Swatch = t.Text;
         foreach (DataGridViewRow r in gridProc.Rows)
             r.Cells[0].Style.ForeColor = Theme.ProcColor(ParseInt(r.Cells[0].Value, 1));
@@ -1010,7 +1084,7 @@ public class MainForm : Form
                 case ComboBox:
                     c.BackColor = t.Surface2; c.ForeColor = t.Text;
                     break;
-                case LuxButton or StatCard or GanttPanel or CpuView or ShimmerLine or BarChartView or StatusBarView or DualLabel or CompareView or AvgFooter:
+                case LuxButton or StatCard or GanttPanel or CpuView or BarChartView or StatusBarView or DualLabel or AvgFooter:
                     c.Invalidate();
                     break;
                 case DataGridView: break;

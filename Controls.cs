@@ -3,12 +3,6 @@ using System.Drawing.Text;
 
 namespace SmartCpuScheduler;
 
-static class Fx
-{
-    public static double Phase;     
-    public static double Shimmer;  
-}
-
 static class Gfx
 {
     const TextFormatFlags Mid = TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter;
@@ -134,8 +128,7 @@ class LuxButton : Button
     public bool OnBackground { get; set; }
     public Color? Swatch { get; set; }
     bool hover, down;
-    float hv; 
-    readonly System.Windows.Forms.Timer anim = new() { Interval = 16 };
+    float hv;
 
     public LuxButton()
     {
@@ -144,22 +137,13 @@ class LuxButton : Button
         Cursor = Cursors.Hand;
         Font = Gfx.F(12.5f, FontStyle.Bold);
         DoubleBuffered = true;
-        anim.Tick += (_, _) =>
-        {
-            float target = hover && Enabled ? 1f : 0f;
-            hv += (target - hv) * 0.3f;
-            if (Math.Abs(target - hv) < 0.02f) { hv = target; anim.Stop(); }
-            Invalidate();
-        };
     }
 
-    protected override void Dispose(bool disposing) { if (disposing) anim.Dispose(); base.Dispose(disposing); }
-
-    protected override void OnMouseEnter(EventArgs e) { hover = true; anim.Start(); base.OnMouseEnter(e); }
-    protected override void OnMouseLeave(EventArgs e) { hover = down = false; anim.Start(); Invalidate(); base.OnMouseLeave(e); }
+    protected override void OnMouseEnter(EventArgs e) { hover = true; hv = 1f; Invalidate(); base.OnMouseEnter(e); }
+    protected override void OnMouseLeave(EventArgs e) { hover = down = false; hv = 0f; Invalidate(); base.OnMouseLeave(e); }
     protected override void OnMouseDown(MouseEventArgs e) { down = true; Invalidate(); base.OnMouseDown(e); }
     protected override void OnMouseUp(MouseEventArgs e) { down = false; Invalidate(); base.OnMouseUp(e); }
-    protected override void OnEnabledChanged(EventArgs e) { Cursor = Enabled ? Cursors.Hand : Cursors.Default; anim.Start(); Invalidate(); base.OnEnabledChanged(e); }
+    protected override void OnEnabledChanged(EventArgs e) { Cursor = Enabled ? Cursors.Hand : Cursors.Default; Invalidate(); base.OnEnabledChanged(e); }
 
     protected override void OnPaint(PaintEventArgs e)
     {
@@ -233,29 +217,6 @@ class LuxButton : Button
 }
 
 
-class ShimmerLine : Control
-{
-    public ShimmerLine() { DoubleBuffered = true; Height = 3; }
-
-    protected override void OnPaint(PaintEventArgs e)
-    {
-        var t = Theme.Current; var g = e.Graphics;
-        g.Clear(t.Bg);
-        g.FillR(new RectangleF(0, 0, Width, Height), Color.FromArgb(80, t.Gold));
-        float x = (float)(Fx.Shimmer % (Width + 500f)) - 400f;
-        var rect = new RectangleF(x, 0, 400, Height);
-        using var br = new LinearGradientBrush(rect, Color.Transparent, Color.Transparent, 0f)
-        {
-            InterpolationColors = new ColorBlend
-            {
-                Positions = new[] { 0f, 0.5f, 1f },
-                Colors = new[] { Color.FromArgb(0, t.Gold), ControlPaint.Light(t.Gold, 0.5f), Color.FromArgb(0, t.Gold) }
-            }
-        };
-        g.FillRectangle(br, rect);
-    }
-}
-
 class StatCard : Control
 {
     public string Caption { get; set; } = "";
@@ -267,16 +228,8 @@ class StatCard : Control
 
     public StatCard() { DoubleBuffered = true; ResizeRedraw = true; }
 
-    public void SetTarget(double v) { target = v; if (!has) { cur = 0; has = true; } Invalidate(); }
+    public void SetTarget(double v) { target = v; cur = v; has = true; Invalidate(); }
     public void ClearValue() { has = false; Invalidate(); }
-
-    public void Step()
-    {
-        if (!has) return;
-        double d = target - cur;
-        if (Math.Abs(d) < 0.005) { if (cur != target) { cur = target; Invalidate(); } return; }
-        cur += d * 0.2; Invalidate();
-    }
 
     protected override void OnPaint(PaintEventArgs e)
     {
@@ -320,7 +273,7 @@ class GanttPanel : Control
             {
                 var s = segs.FirstOrDefault(x => time >= x.Start && time < x.End);
                 if (s != null)
-                    txt = (s.Pid < 0 ? "Idle" : "P" + s.Pid) + $":  t = {s.Start} to {s.End}  ({s.End - s.Start} units)";
+                    txt = (s.Pid < 0 ? "Rảnh" : "P" + s.Pid) + $":  t = {s.Start} đến {s.End}  ({s.End - s.Start} đơn vị)";
             }
         }
         if (txt != lastTip) { lastTip = txt; tt.SetToolTip(this, txt); }
@@ -335,7 +288,7 @@ class GanttPanel : Control
         if (total <= 0)
         {
             using var hf = Gfx.F(16f, FontStyle.Italic);
-            g.Center("Add processes to see the timeline", hf, ClientRectangle, t.Muted);
+            g.Center("Thêm tiến trình để xem dòng thời gian", hf, ClientRectangle, t.Muted);
             return;
         }
 
@@ -360,42 +313,17 @@ class GanttPanel : Control
             float vis = (float)Math.Min(progress - s.Start, s.End - s.Start) * scale;
             if (vis < 3) continue;
 
-            bool running = progress < s.End;
-            float pop = Gfx.EaseOut((progress - s.Start) / 0.4);  
-            float dh = barH * 0.22f * (1 - pop);
-            var rect = new RectangleF(x + 1, barTop + dh, vis - 2, barH - dh);
+            var rect = new RectangleF(x + 1, barTop, vis - 2, barH);
             var c = s.Pid < 0 ? t.Idle : Theme.ProcColor(s.Pid);
 
-            if (running && s.Pid >= 0)   
-            {
-                int ga = (int)Math.Clamp(70 + 50 * Math.Sin(Fx.Phase * 4), 0, 255);
-                using var gp = Gfx.Round(RectangleF.Inflate(rect, 3, 3), 10);
-                g.Stroke(gp, Color.FromArgb(ga, c), 3f);
-            }
             using (var path = Gfx.Round(rect, 8))
             using (var br = new LinearGradientBrush(rect, ControlPaint.Light(c, 0.25f), c, LinearGradientMode.Vertical))
             {
                 g.FillPath(br, path);
-                if (running && s.Pid >= 0)  
-                {
-                    g.SetClip(path);
-                    float sx = rect.X + (float)((Fx.Shimmer * 0.6) % (rect.Width + 80)) - 40;
-                    using var sb = new SolidBrush(Color.FromArgb(46, Color.White));
-                    g.FillPolygon(sb, new[]
-                    {
-                        new PointF(sx, rect.Bottom), new PointF(sx + 18, rect.Top),
-                        new PointF(sx + 44, rect.Top), new PointF(sx + 26, rect.Bottom)
-                    });
-                    g.ResetClip();
-                }
             }
 
             if (progress >= s.End - 1e-9 && full > 34)
-            {
-                float fk = progress >= total ? 1f : Gfx.EaseOut((progress - s.End) / 0.5);
-                g.Center(s.Pid < 0 ? "Idle" : "P" + s.Pid, lf, rect,
-                         Theme.Mix(c, s.Pid < 0 ? t.Muted : Color.White, fk));
-            }
+                g.Center(s.Pid < 0 ? "Rảnh" : "P" + s.Pid, lf, rect, s.Pid < 0 ? t.Muted : Color.White);
 
             if (full >= 16)
                 TextRenderer.DrawText(g, s.Start.ToString(), tf, new Point((int)x - 4, (int)(barTop + barH + 10)), t.Muted);
@@ -431,42 +359,14 @@ class CpuView : Control
     public double T { get => t; set { t = value; Invalidate(); } }
     public int RunningPid { get; private set; } = -1;
 
-    public void SetData(List<ProcResult> r, List<Segment> s, int tot) { rows = r; segs = s; total = tot; qx.Clear(); qa.Clear(); Invalidate(); }
+    public void SetData(List<ProcResult> r, List<Segment> s, int tot) { rows = r; segs = s; total = tot; Invalidate(); }
 
  
-    const float QX0 = 172;
-    readonly Dictionary<int, float> qx = new();
-    readonly Dictionary<int, float> qa = new();
-
     int FindRun()
     {
         if (total <= 0 || t >= total - 1e-9) return -1;
         foreach (var s in segs) if (s.Start <= t && t < s.End) return s.Pid;
         return -1;
-    }
-
-    List<ProcResult> ComputeReady(int run) =>
-        rows.Where(r => r.Arrival <= t && t < r.Completion && r.Id != run)
-            .OrderBy(r => r.Arrival).ThenBy(r => r.Id).ToList();
-
-  
-    public void Step()
-    {
-        if (total <= 0) { qx.Clear(); qa.Clear(); return; }
-        var ready = ComputeReady(FindRun());
-        var ids = new HashSet<int>(ready.Select(r => r.Id));
-        foreach (var key in qx.Keys.Where(key => !ids.Contains(key)).ToList()) { qx.Remove(key); qa.Remove(key); }
-        for (int i = 0; i < ready.Count; i++)
-        {
-            int id = ready[i].Id;
-            float target = QX0 + i * 82;
-            if (!qx.TryGetValue(id, out var cx)) { cx = target + 64; qa[id] = 0f; }
-            cx += (target - cx) * 0.25f;
-            if (Math.Abs(target - cx) < 0.3f) cx = target;
-            qx[id] = cx;
-            qa[id] = Math.Min(1f, (qa.TryGetValue(id, out var a0) ? a0 : 0f) + 0.12f);
-        }
-        Invalidate();
     }
 
     double Executed(int pid) => segs.Where(s => s.Pid == pid).Sum(s => Math.Max(0, Math.Min(s.End, t) - s.Start));
@@ -481,7 +381,7 @@ class CpuView : Control
         if (total <= 0)
         {
             using var hf = Gfx.F(16f, FontStyle.Italic);
-            g.Center("CPU idle — no processes", hf, ClientRectangle, th.Muted);
+            g.Center("CPU rảnh — chưa có tiến trình", hf, ClientRectangle, th.Muted);
             RunningPid = -1;
             return;
         }
@@ -502,13 +402,6 @@ class CpuView : Control
             g.FillR(new RectangleF(ox + 2, body.Y + d, 10, 6), th.Border);
             g.FillR(new RectangleF(body.Right, body.Y + d, 10, 6), th.Border);
         }
-        if (run >= 0)
-            for (int k = 1; k <= 3; k++)
-            {
-                int a = (int)Math.Clamp((90 - k * 22) + 40 * Math.Sin(Fx.Phase * 3 + k), 0, 255);
-                using var gp = Gfx.Round(RectangleF.Inflate(body, k * 4, k * 4), 18 + k * 4);
-                g.Stroke(gp, Color.FromArgb(a, rc), 2.5f);
-            }
         using (var bp = Gfx.Round(body, 18))
         {
             g.Fill(bp, th.Surface2);
@@ -534,7 +427,7 @@ class CpuView : Control
             g.DrawArc(arc, ring, -90, (float)(Math.Min(frac, 0.9999) * 360));
         }
         using (var cf = Gfx.F(run >= 0 ? 28f : 14f, FontStyle.Bold))
-            g.Center(run >= 0 ? "P" + run : allDone ? "DONE" : "IDLE", cf, ring,
+            g.Center(run >= 0 ? "P" + run : allDone ? "XONG" : "RẢNH", cf, ring,
                 run >= 0 ? th.Text : allDone ? th.Heading : th.Muted);
 
         float x0 = 172;
@@ -542,12 +435,12 @@ class CpuView : Control
         using var lbl = Gfx.F(14f, FontStyle.Bold);
         using var big = Gfx.F(22f, FontStyle.Bold);
         using var vsf = Gfx.F(11.5f);
-        Gfx.DualLeft(g, "Ready queue", "hàng đợi sẵn sàng", lbl, vsf, new Point((int)x0 + 3, vy), th.Muted, th.Muted);
+        Gfx.DualLeft(g, "Hàng đợi sẵn sàng", "", lbl, vsf, new Point((int)x0 + 3, vy), th.Muted, th.Muted);
         TextRenderer.DrawText(g, "t = " + (int)Math.Floor(Math.Min(t, total)), big,
             new Rectangle(0, vy, Width - 6, 34), th.Heading, TextFormatFlags.Right | TextFormatFlags.Top);
 
        
-        string info = run >= 0 ? $"Running P{run}  ·  {remain} left" : allDone ? "All processes finished" : "CPU idle";
+        string info = run >= 0 ? $"Đang chạy P{run}  ·  còn {remain}" : allDone ? "Tất cả tiến trình đã xong" : "CPU rảnh";
         using var inf = Gfx.F(14f, FontStyle.Italic);
         TextRenderer.DrawText(g, info, inf, new Rectangle(0, vy + 36, Width - 6, 26), th.Muted,
             TextFormatFlags.Right | TextFormatFlags.Top);
@@ -563,14 +456,13 @@ class CpuView : Control
         if (ready.Count == 0)
         {
             using var ef = Gfx.F(14f, FontStyle.Italic);
-            TextRenderer.DrawText(g, "empty", ef, new Point((int)x0, vy + 34), th.Muted);
+            TextRenderer.DrawText(g, "trống", ef, new Point((int)x0, vy + 34), th.Muted);
         }
         for (int i = 0; i < Math.Min(ready.Count, maxBoxes); i++)
         {
             var r = ready[i];
-            float qxPos = qx.TryGetValue(r.Id, out var cxv) ? cxv : x0 + i * 82;
-            float qk = qa.TryGetValue(r.Id, out var cav) ? cav : 1f;
-            var c = Theme.Mix(th.Surface, Theme.ProcColor(r.Id), qk);
+            float qxPos = x0 + i * 82;
+            var c = Theme.ProcColor(r.Id);
             double ex = Executed(r.Id);
             int left = Math.Max(0, (int)Math.Ceiling(r.Burst - ex - 1e-9));
             var box = new RectangleF(qxPos, vy + 28, 72, 56);
@@ -579,27 +471,23 @@ class CpuView : Control
             g.Fill(bpth, th.Surface2);
             g.Stroke(bpth, c, 3f);
             g.Center("P" + r.Id, nf, new RectangleF(box.X, box.Y + 2, 72, 26), c);
-            g.Center("left " + left, sf, new RectangleF(box.X, box.Y + 26, 72, 18), Theme.Mix(th.Surface2, th.Muted, qk));
+            g.Center("còn " + left, sf, new RectangleF(box.X, box.Y + 26, 72, 18), th.Muted);
             g.FillR(new RectangleF(box.X + 10, box.Bottom - 10, 52, 5), th.Border);
             g.FillR(new RectangleF(box.X + 10, box.Bottom - 10, (float)(52 * Math.Min(1, ex / r.Burst)), 5), c);
         }
         if (ready.Count > maxBoxes)
             TextRenderer.DrawText(g, "+" + (ready.Count - maxBoxes), nf, new Point((int)(x0 + maxBoxes * 82), vy + 38), th.Muted);
 
-        Gfx.DualLeft(g, "Finished", "đã hoàn thành", lbl, vsf, new Point((int)x0 + 3, vy + 88), th.Muted, th.Muted);
+        Gfx.DualLeft(g, "Đã hoàn thành", "", lbl, vsf, new Point((int)x0 + 3, vy + 88), th.Muted, th.Muted);
         var done = rows.Where(r => r.Completion <= t + 1e-9).OrderBy(r => r.Completion).ToList();
         using var df = Gfx.F(13f, FontStyle.Bold);
         for (int i = 0; i < done.Count; i++)
         {
             var chip = new RectangleF(x0 + i * 74, vy + 114, 66, 24);
             if (chip.Right > Width - 4) break;
-            float pk = Gfx.EaseOut(t - done[i].Completion);  
-            float sc = 0.55f + 0.45f * pk;
-            var shown = new RectangleF(chip.X + chip.Width * (1 - sc) / 2, chip.Y + chip.Height * (1 - sc) / 2,
-                                       chip.Width * sc, chip.Height * sc);
-            using var cp = Gfx.Round(shown, 8);
-            g.Fill(cp, Theme.Mix(th.Surface, Theme.ProcColor(done[i].Id), 0.25 + 0.75 * pk));
-            if (pk > 0.6f) g.Center("P" + done[i].Id, df, chip, Color.White);
+            using var cp = Gfx.Round(chip, 8);
+            g.Fill(cp, Theme.ProcColor(done[i].Id));
+            g.Center("P" + done[i].Id, df, chip, Color.White);
         }
     }
 }
@@ -622,7 +510,7 @@ class BarChartView : Control
         if (rows.Count == 0)
         {
             using var hf = Gfx.F(14f, FontStyle.Italic);
-            g.Center("Run the simulation to compare processes", hf, ClientRectangle, th.Muted);
+            g.Center("Chạy mô phỏng để so sánh các tiến trình", hf, ClientRectangle, th.Muted);
             return;
         }
         using var lf = Gfx.F(12f);
@@ -632,9 +520,9 @@ class BarChartView : Control
      
         using var lsf = Gfx.F(10.5f);
         g.FillR(new RectangleF(8, 8, 12, 12), cw);
-        int lx = Gfx.DualLeft(g, "Waiting", "chờ", lf, lsf, new Point(24, 4), th.Muted, th.Muted);
+        int lx = Gfx.DualLeft(g, "Thời gian chờ", "", lf, lsf, new Point(24, 4), th.Muted, th.Muted);
         g.FillR(new RectangleF(lx + 16, 8, 12, 12), ct);
-        Gfx.DualLeft(g, "Turnaround", "quay vòng", lf, lsf, new Point(lx + 32, 4), th.Muted, th.Muted);
+        Gfx.DualLeft(g, "Thời gian quay vòng", "", lf, lsf, new Point(lx + 32, 4), th.Muted, th.Muted);
 
         var plot = new RectangleF(36, 42, Math.Max(40, Width - 46), Math.Max(40, Height - 42 - 28));
         double max = Math.Max(1, rows.Max(r => Math.Max(r.Waiting, r.Turnaround)));
@@ -723,7 +611,7 @@ class ScrollPanel : Panel
 class AvgFooter : Control
 {
     readonly DataGridView grid;
-    double[]? cur, target;
+    double[]? cur;
 
     public AvgFooter(DataGridView g)
     {
@@ -736,26 +624,11 @@ class AvgFooter : Control
 
     public void SetValues(double[]? v)
     {
-        target = v;
-        if (v == null) cur = null;
-        else if (cur == null || cur.Length != v.Length) cur = new double[v.Length];
+        cur = v == null ? null : (double[])v.Clone();
         Invalidate();
     }
 
     
-    public void Step()
-    {
-        if (cur == null || target == null) return;
-        bool changed = false;
-        for (int i = 0; i < cur.Length; i++)
-        {
-            double d = target[i] - cur[i];
-            if (Math.Abs(d) < 0.005) { if (cur[i] != target[i]) { cur[i] = target[i]; changed = true; } }
-            else { cur[i] += d * 0.2; changed = true; }
-        }
-        if (changed) Invalidate();
-    }
-
     protected override void OnPaint(PaintEventArgs e)
     {
         var th = Theme.Current; var g = e.Graphics;
@@ -772,233 +645,11 @@ class AvgFooter : Control
             x += w;
             if (i == 0)   
             {
-                using var af = Gfx.Fit(g, "Average", 14.5f, FontStyle.Bold, w - 8);
-                g.Center("Average", af, new Rectangle(cell.X, cell.Y + 5, w, 26), th.Heading);
-                g.Center("(trung bình)", sf, new Rectangle(cell.X, cell.Y + 30, w, 20), th.Muted);
+                using var af = Gfx.Fit(g, "Trung bình", 14.5f, FontStyle.Bold, w - 8);
+                g.Center("Trung bình", af, cell, th.Heading);
             }
             else if (i - 1 < cur.Length)
                 g.Center(cur[i - 1].ToString("0.00"), mf, cell, th.Heading);
-        }
-    }
-}
-
-
-record CmpEntry(string Name, string Full, string Vi, Color Accent, SimResult R);
-
-
-class CompareView : Control
-{
-    List<CmpEntry> rows = new();
-    double t, reveal = 1;
-
-    const int NameW = 250, HeadH = 56, RowH = 72, Metrics = 5;
-
-    static readonly (string Main, string Sub)[] Heads =
-    {
-        ("Avg waiting", "chờ TB"), ("Avg turnaround", "quay vòng TB"), ("Avg response", "đáp ứng TB"),
-        ("CPU utilization", "hiệu suất CPU"), ("Context switches", "số lần chuyển")
-    };
-
-    public CompareView() { DoubleBuffered = true; ResizeRedraw = true; }
-
-    public double T { get => t; set { if (value == t) return; t = value; Invalidate(); } }
-
-    public void SetData(List<CmpEntry> r, bool replay)
-    {
-        rows = r;
-        if (replay) reveal = 0;
-        Invalidate();
-    }
-
-   
-    public void Step()
-    {
-        if (reveal >= 1) return;
-        reveal = Math.Min(1, reveal + 0.03);
-        Invalidate();
-    }
-
-    static double Metric(SimResult r, int m) => m switch
-    {
-        0 => r.AvgWaiting, 1 => r.AvgTurnaround, 2 => r.AvgResponse, 3 => r.CpuUtilization, _ => r.ContextSwitches
-    };
-    static bool HigherBetter(int m) => m == 3;
-    static string Fmt(int m, double v) => m == 4 ? Math.Round(v).ToString("0") : m == 3 ? v.ToString("0.0") + "%" : v.ToString("0.00");
-
-    static void Head(Graphics g, string main, string sub, Rectangle r, Theme th)
-    {
-        string s = "(" + sub + ")";
-        using var mf = Gfx.Fit(g, main, 14f, FontStyle.Bold, r.Width - 8);
-        using var sf = Gfx.Fit(g, s, 11f, FontStyle.Regular, r.Width - 8);
-        g.Center(main, mf, new Rectangle(r.X, r.Y + 5, r.Width, 24), th.Heading);
-        g.Center(s, sf, new Rectangle(r.X, r.Y + 30, r.Width, 20), th.Muted);
-    }
-
-    protected override void OnPaint(PaintEventArgs e)
-    {
-        var th = Theme.Current; var g = e.Graphics;
-        g.SmoothingMode = SmoothingMode.AntiAlias;
-        g.Clear(th.Surface);
-
-        if (rows.Count == 0)
-        {
-            using var hf = Gfx.F(16f, FontStyle.Italic);
-            g.Center("Add processes to compare the algorithms", hf, ClientRectangle, th.Muted);
-            return;
-        }
-
-        int n = rows.Count, W = Width;
-        int mw = Math.Clamp((W - NameW - 24 - 260) / Metrics, 96, 170);
-        int gx = NameW + mw * Metrics + 12, gw = W - gx - 12;
-        bool showGantt = gw >= 140;
-        var green = Theme.ProcColor(1);
-   
-        var vals = new double[n, Metrics];
-        var best = new bool[n, Metrics];
-        var maxv = new double[Metrics];
-        for (int m = 0; m < Metrics; m++)
-        {
-            double lo = double.MaxValue, hi = double.MinValue;
-            for (int i = 0; i < n; i++)
-            {
-                vals[i, m] = Metric(rows[i].R, m);
-                lo = Math.Min(lo, vals[i, m]); hi = Math.Max(hi, vals[i, m]);
-            }
-            double bv = HigherBetter(m) ? hi : lo;
-            bool allEq = Math.Abs(hi - lo) < 1e-9;
-            for (int i = 0; i < n; i++) best[i, m] = !allEq && Math.Abs(vals[i, m] - bv) < 1e-9;
-            maxv[m] = m == 3 ? 100 : Math.Max(1e-9, hi);
-        }
-
-     
-        g.FillR(new RectangleF(0, 0, W, HeadH), Theme.Mix(Theme.ProcColor(8), th.Surface, 0.88));
-        Head(g, "Algorithm", "thuật toán", new Rectangle(0, 0, NameW, HeadH), th);
-        for (int m = 0; m < Metrics; m++)
-            Head(g, Heads[m].Main, Heads[m].Sub, new Rectangle(NameW + m * mw, 0, mw, HeadH), th);
-        if (showGantt) Head(g, "Timeline", "dòng thời gian", new Rectangle(gx, 0, gw, HeadH), th);
-        g.FillR(new RectangleF(0, HeadH - 3, W, 3), th.Border);
-
-        int maxTotal = Math.Max(1, rows.Max(x => x.R.Makespan));
-
-   
-        for (int i = 0; i < n; i++)
-        {
-            var row = rows[i];
-            var rr = new Rectangle(0, HeadH + i * RowH, W, RowH);
-            bool current = row.Name == "SJF";   
-            if (current) g.FillR(rr, Theme.Mix(row.Accent, th.Surface, 0.93));
-
-            using (var ap = Gfx.Round(new RectangleF(12, rr.Y + 12, 6, RowH - 24), 3f)) g.Fill(ap, row.Accent);
-
-            using var nf = Gfx.F(18f, FontStyle.Bold);
-            using var ff = Gfx.F(11f);
-            using var vf = Gfx.F(10.5f);
-            TextRenderer.DrawText(g, row.Name, nf, new Point(28, rr.Y + 5), Theme.Mix(row.Accent, th.Text, 0.25));
-            TextRenderer.DrawText(g, row.Full, ff, new Point(28, rr.Y + 34), th.Muted);
-            TextRenderer.DrawText(g, "(" + row.Vi + ")", vf, new Point(28, rr.Y + 51), th.Muted);
-            if (current)
-            {
-                var nsz = TextRenderer.MeasureText(g, row.Name, nf);
-                using var bf = Gfx.F(10f, FontStyle.Bold);
-                var badge = new RectangleF(28 + nsz.Width + 6, rr.Y + 12, 78, 20);
-                using var bp = Gfx.Round(badge, 10);
-                g.Fill(bp, row.Accent);
-                g.Center("đang dùng", bf, badge, Color.White);
-            }
-
-            float k = Gfx.EaseOut((reveal - i * 0.1) / 0.8);   
-            for (int m = 0; m < Metrics; m++)
-            {
-                var cell = new Rectangle(NameW + m * mw, rr.Y, mw, RowH);
-                double v = vals[i, m];
-                bool isBest = best[i, m];
-                if (isBest)
-                {
-                    using var hp = Gfx.Round(new RectangleF(cell.X + 6, cell.Y + 6, cell.Width - 12, RowH - 14), 10);
-                    g.Fill(hp, Theme.Mix(green, th.Surface, 0.88));
-                    g.Stroke(hp, Theme.Mix(green, th.Surface, 0.5), 2f);
-                }
-                using var valf = Gfx.F(17f, FontStyle.Bold);
-                g.Center(Fmt(m, v * k), valf, new Rectangle(cell.X, cell.Y + 8, cell.Width, 28),
-                         isBest ? Theme.Mix(green, th.Text, 0.35) : th.Text);
-
-                float bw = cell.Width - 32;
-                var track = new RectangleF(cell.X + 16, cell.Y + 42, bw, 7);
-                using (var tp = Gfx.Round(track, 3.5f)) g.Fill(tp, th.Border);
-                float fw = (float)Math.Clamp(v / maxv[m], 0, 1) * bw * k;
-                if (fw >= 1)
-                    using (var fp = Gfx.Round(new RectangleF(track.X, track.Y, fw, track.Height), 3.5f))
-                        g.Fill(fp, isBest ? green : row.Accent);
-
-                if (isBest)
-                {
-                    using var sf2 = Gfx.F(10.5f, FontStyle.Bold);
-                    g.Center("★ best", sf2, new Rectangle(cell.X, cell.Y + 51, cell.Width, 16), Theme.Mix(green, th.Text, 0.3));
-                }
-            }
-
-            if (showGantt)
-            {
-                float scale = (float)gw / maxTotal;
-                float top = rr.Y + 14, sh = 28;
-                using (var tp = Gfx.Round(new RectangleF(gx, top, gw, sh), 6))
-                    g.Fill(tp, Theme.Mix(th.Border, th.Surface, 0.55));
-                using var lf = Gfx.F(12f, FontStyle.Bold);
-                using var tf = Gfx.F(10f);
-                foreach (var sg in row.R.Gantt)
-                {
-                    if (t <= sg.Start) break;
-                    float vis = (float)(Math.Min(t, sg.End) - sg.Start) * scale;
-                    if (vis < 2) continue;
-                    float x = gx + sg.Start * scale;
-                    var rect = new RectangleF(x + 0.5f, top, vis - 1, sh);
-                    var c = sg.Pid < 0 ? th.Idle : Theme.ProcColor(sg.Pid);
-                    using (var sp = Gfx.Round(rect, 5)) g.Fill(sp, c);
-                    float full = (sg.End - sg.Start) * scale;
-                    if (vis >= full - 0.5f && full >= 26)
-                        g.Center(sg.Pid < 0 ? "Idle" : "P" + sg.Pid, lf, rect, sg.Pid < 0 ? th.Muted : Color.White);
-                    if (full >= 18)
-                        TextRenderer.DrawText(g, sg.Start.ToString(), tf, new Point((int)x - 4, (int)(top + sh + 3)), th.Muted);
-                }
-                int tot = row.R.Makespan;
-                if (t >= tot && tot > 0)
-                {
-                    string ts = tot.ToString();
-                    var tsz = TextRenderer.MeasureText(g, ts, tf);
-                    TextRenderer.DrawText(g, ts, tf, new Point((int)(gx + tot * scale - tsz.Width / 2f), (int)(top + sh + 3)), th.Muted);
-                }
-                else if (t > 0)
-                {
-                    float px = gx + (float)t * scale;
-                    using var pen = new Pen(th.Gold, 2f);
-                    g.DrawLine(pen, px, top - 4, px, top + sh + 4);
-                }
-            }
-
-            g.FillR(new RectangleF(0, rr.Bottom - 2, W, 2), th.Border);
-        }
-
-        string Winners(int m)
-        {
-            var w = Enumerable.Range(0, n).Where(i => best[i, m]).Select(i => rows[i].Name).ToList();
-            return w.Count == 0 ? "bằng nhau" : string.Join(", ", w);
-        }
-        var fc = rows.FirstOrDefault(x => x.Name == "FCFS"); var sj = rows.FirstOrDefault(x => x.Name == "SJF");
-        string cmpText = "";
-        if (fc != null && sj != null && fc.R.AvgWaiting > 1e-9)
-        {
-            double pct = (sj.R.AvgWaiting - fc.R.AvgWaiting) / fc.R.AvgWaiting * 100;
-            cmpText = $"   ·   SJF so với FCFS, thời gian chờ TB: {(pct > 0 ? "+" : "")}{pct:0.#}%";
-        }
-        string msg = $"Chờ TB thấp nhất (lowest waiting): {Winners(0)}   ·   Ít chuyển ngữ cảnh nhất (fewest switches): {Winners(4)}{cmpText}";
-        int by = HeadH + n * RowH + 8;
-        var band = new RectangleF(8, by, W - 16, Math.Min(38, Height - by - 4));
-        if (band.Height > 20)
-        {
-            using var bp = Gfx.Round(band, 10);
-            g.Fill(bp, Theme.Mix(th.Gold, th.Surface, 0.9));
-            using var mf = Gfx.Fit(g, msg, 13.5f, FontStyle.Italic, (int)band.Width - 24);
-            g.Center(msg, mf, band, th.Heading);
         }
     }
 }
@@ -1123,7 +774,8 @@ class MemberCard : Control
             if (Photo != null)
             {
                 g.SetClip(pp);
-                float k = Math.Max(d / Photo.Width, d / Photo.Height);   
+                float k = Math.Max(d / Photo.Width, d / Photo.Height);
+                float w = Photo.Width * k, h = Photo.Height * k;
                 g.DrawImage(Photo, pic.X + (d - w) / 2, pic.Y + (d - h) / 2, w, h);
                 g.ResetClip();
             }

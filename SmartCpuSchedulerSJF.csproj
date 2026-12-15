@@ -12,5 +12,7 @@
     <None Update="logo.png" CopyToOutputDirectory="PreserveNewest" />
     <!-- ảnh thành viên (members/tuan.png ...) cũng được chép cạnh file .exe -->
     <None Update="members\**" CopyToOutputDirectory="PreserveNewest" />
+    <!-- file mẫu để thử nút Import -->
+    <None Update="samples\**" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

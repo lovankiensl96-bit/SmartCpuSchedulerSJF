@@ -15,7 +15,7 @@ Hoặc mở `SmartCpuSchedulerSJF.csproj` bằng Visual Studio rồi nhấn F5.
 - **Live CPU**: chip CPU, hàng đợi sẵn sàng, các tiến trình đã xong.
 - **Gantt chart**: biểu đồ + thanh điều khiển Play / Pause / Stop / Step / Run all.
 - **Results**: Avg waiting, Avg turnaround, Avg response, CPU utilization và bảng kết quả.
-- Nút ở tiêu đề: About, Default, Text color, Export CSV, Dark/Light mode (mặc định nền trắng).
+- Nút ở tiêu đề: Giới thiệu, Mặc định, Màu chữ, **Nhập file**, Xuất CSV, Chế độ sáng/tối (mặc định nền trắng).
 
 ## Mã nguồn
 
@@ -33,10 +33,25 @@ Hoặc mở `SmartCpuSchedulerSJF.csproj` bằng Visual Studio rồi nhấn F5.
 - Thuật ngữ tiếng Anh có nghĩa tiếng Việt nhỏ trong ngoặc; mỗi thẻ có màu nhấn riêng.
 - Thanh trạng thái ở đáy cửa sổ, icon trên các nút điều khiển, dòng **Average** đủ 6 cột trong bảng Results.
 
-## Cập nhật v5
+## Cập nhật v8
 
-- **Sửa bảng Results**: dòng *Average* tách ra thành thanh cố định dưới bảng (luôn thấy, thẳng cột, không bị cắt chữ "Average (TB)"); cột PID rộng hơn; tiêu đề cột tự thu nhỏ chữ nếu cột hẹp; khối chính cao hơn để đủ chỗ cho 6 tiến trình.
-- **Hoạt hình mới**: nút rê chuột đổi màu mượt; thanh Gantt "bật lên", có quầng sáng + vệt sáng khi đang chạy, nhãn hiện dần, đầu đọc có chấm; hàng đợi sẵn sàng trượt vào/dồn chỗ; chip "Finished" nảy lên; cột biểu đồ mọc có easing; ô kết quả hiện "—" rồi sáng dần khi tiến trình xong; Step / Run all / Stop chạy mượt thay vì nhảy tức thì; cửa sổ hiện dần khi mở.
-- **Bảng so sánh thuật toán** (thẻ mới ở cuối trang): FCFS – SJF – SRTF trên cùng bộ tiến trình, gồm Avg waiting / turnaround / response, CPU utilization, Context switches; ô tốt nhất được tô xanh kèm ★; mỗi thuật toán có dòng thời gian chạy cùng nhịp với Gantt chính; dòng kết luận ở dưới.
-- `Scheduler.cs` có thêm `RunFcfs` và `RunSrtf`.
-- **Hộp About 3 tab** (Giới thiệu / Thuật toán / Nhóm thực hiện): kích thước cố định, không còn bị cắt chữ. Tab "Nhóm thực hiện" hiển thị ảnh tròn từng thành viên từ thư mục `members/` (xem `members/README.txt`); chưa có ảnh thì hiện chữ cái đầu. Phiên bản hiển thị đổi ở hằng `AppVersion` trong `MainForm.cs`.
+- **Bỏ phần so sánh thuật toán** (FCFS / SRTF): ứng dụng chỉ còn SJF. Đã xóa `RunFcfs`, `RunSrtf`, `CompareView`.
+- **Giảm hiệu ứng**: bỏ vệt sáng ở đầu trang, quầng sáng + vệt sáng trên thanh Gantt, quầng sáng quanh CPU, hiệu ứng nảy / trượt của hàng đợi và chip Finished, số đếm tăng dần, nút đổi màu mượt, cửa sổ hiện dần. **Giữ lại**: thanh Gantt mọc dần theo thời gian, đầu đọc, vòng tiến độ của CPU, thanh tiến độ tổng, cột biểu đồ mọc lên, Step / Run all / Stop chạy mượt.
+- **Nút Nhập file** (Import, cạnh nút Xuất CSV): nhập tiến trình từ file.
+
+### Định dạng file nhập
+
+Mở file `.csv`, `.txt` hoặc `.tsv`, mỗi dòng một tiến trình:
+
+    PID, Arrival, Burst
+    P1, 0, 5
+    P2, 1, 3
+
+- Phân cách bằng dấu phẩy, chấm phẩy, Tab hoặc khoảng trắng; PID viết `P1` hay `1` đều được.
+- Chỉ có 2 cột `Arrival, Burst` thì PID tự đánh số 1, 2, 3...
+- Dòng trống, dòng bắt đầu bằng `#` hoặc `//`, dòng tiêu đề (không có số) và dòng `Average` được bỏ qua, nên file do **Export CSV** xuất ra Import lại được ngay.
+- Kiểm tra dữ liệu: PID là số nguyên ≥ 1 và không trùng; Arrival ≥ 0; Burst ≥ 1; mỗi giá trị tối đa 1000; tối đa 50 tiến trình. Dòng lỗi được liệt kê kèm số dòng, người dùng chọn có nhập tiếp các dòng hợp lệ hay không.
+- Import xong sẽ thay toàn bộ bảng Processes và tự chạy mô phỏng.
+- File mẫu nằm trong thư mục `samples/`.
+
+- **Việt hóa giao diện**: toàn bộ chữ trên giao diện là tiếng Việt, chỉ giữ tiếng Anh ở thuật ngữ chuyên ngành (CPU, SJF, Gantt, PID, Burst, TAT, Arrival, Waiting, Response) và tên ứng dụng Smart CPU Scheduler. File CSV xuất ra vẫn dùng tiêu đề tiếng Anh để Excel / công cụ khác đọc được.

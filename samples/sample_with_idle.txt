@@ -1,0 +1,7 @@
+# File mau: PID  Arrival  Burst (cach nhau bang dau cach hoac Tab)
+# Dong bat dau bang # se bi bo qua
+1 0 5
+2 1 3
+3 2 8
+4 3 6
+5 20 2
